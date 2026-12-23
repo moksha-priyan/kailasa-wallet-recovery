@@ -1,0 +1,57 @@
+// How a member's own wallet works on the network, so it can be checked, and used, with nothing but its key.
+//
+// The wallet is a public contract (Kernel 0.3.3) that Crossmint sets up with one signer: the member's key. Payments go
+// through a public contract that anyone may call (EntryPoint 0.7). The wallet isn't built on the network until its first
+// payment; until then its set-up record is needed to build it, and its address is worked out from that record. So the
+// record goes in the locked copy with the key (lock.ts): without it, gold sent to a wallet that never paid would be stuck.
+import { concat, decodeAbiParameters, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, keccak256, pad, parseAbi, toHex, type Address, type Hex } from "viem";
+import type { WalletRecord } from "./lock";
+
+export const ENTRYPOINT: Address = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
+const VALIDATOR = "0x933401632d92bc7005d7415242171a55e20004ba"; // checks the wallet's signers
+const MODULE = "0x9895a7b30a9dfcfbb1cd8f41595d2ad15fdcc9c3"; // checks an ordinary key's signature
+const FACTORY = "0xd703aae79538628d27099b8c4f621be4ccd142d5";
+const KERNEL = "0xd6cedde84be40893d153be9d467cd6ad37875b28";
+// The small contract every wallet is: it passes everything on to KERNEL.
+const PROXY = keccak256(concat(["0x603d3d8160223d3973", KERNEL, "0x60095155f3363d3d373d3d363d7f360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc545af43d6000803e6038573d6000fd5b3d6000f3"]));
+
+export const signerLabel = (key: string) => keccak256(concat([MODULE, key.toLowerCase() as Hex]));
+
+// The address a set-up record builds.
+export function recordAddress(r: WalletRecord): Address {
+  const [from, create, salt] = decodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], ("0x" + r.data.slice(10)) as Hex);
+  return getContractAddress({ opcode: "CREATE2", from, salt: keccak256(concat([create, salt])), bytecodeHash: PROXY });
+}
+// Is this really how `wallet` is set up, with `key` as its signer? Checked before the record is relied on.
+export function recordFits(r: WalletRecord, wallet: string, key: string): boolean {
+  try {
+    const data = r.data.toLowerCase(), k = key.toLowerCase().slice(2);
+    return r.factory.toLowerCase() === FACTORY && recordAddress(r).toLowerCase() === wallet.toLowerCase() && data.includes(signerLabel(key).slice(2)) && data.includes(k);
+  } catch {
+    return false;
+  }
+}
+
+const OP = "struct Op { address sender; uint256 nonce; bytes initCode; bytes callData; bytes32 accountGasLimits; uint256 preVerificationGas; bytes32 gasFees; bytes paymasterAndData; bytes signature; }";
+export const entryPointAbi = parseAbi([
+  OP, "function handleOps(Op[] ops, address beneficiary)", "function getUserOpHash(Op op) view returns (bytes32)", "function getNonce(address sender, uint192 key) view returns (uint256)",
+  "event UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256 nonce, bool success, uint256 actualGasCost, uint256 actualGasUsed)",
+  "error FailedOp(uint256 opIndex, string reason)", "error FailedOpWithRevert(uint256 opIndex, string reason, bytes inner)",
+]);
+export type Op = { sender: Address; nonce: bigint; initCode: Hex; callData: Hex; accountGasLimits: Hex; preVerificationGas: bigint; gasFees: Hex; paymasterAndData: Hex; signature: Hex };
+export type OneCall = { to: Address; value: bigint; data: Hex };
+
+export const nonceKey = BigInt(concat(["0x0000", VALIDATOR, "0x0000"]));
+// Several calls the wallet makes at once: all of them happen, or none.
+export const executeData = (calls: OneCall[]) => encodeFunctionData({
+  abi: parseAbi(["function execute(bytes32 mode, bytes data) payable"]), functionName: "execute",
+  args: calls.length === 1
+    ? [pad("0x00"), encodePacked(["address", "uint256", "bytes"], [calls[0].to, calls[0].value, calls[0].data])]
+    : [concat(["0x01", pad("0x00", { size: 31 })]), encodeAbiParameters([{ type: "tuple[]", components: [{ name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "data", type: "bytes" }] }], [calls])],
+});
+// An unsigned payment. Its fee is paid by whoever sends it in, so the wallet itself needs no ETH.
+export const unsignedOp = (o: { wallet: Address; nonce: bigint; record: WalletRecord | null; calls: OneCall[] }): Op => ({
+  sender: o.wallet, nonce: o.nonce, initCode: o.record ? concat([o.record.factory as Hex, o.record.data as Hex]) : "0x", callData: executeData(o.calls),
+  accountGasLimits: concat([toHex(1_500_000n, { size: 16 }), toHex(1_000_000n, { size: 16 })]), preVerificationGas: 0n, gasFees: pad("0x00"), paymasterAndData: "0x", signature: "0x",
+});
+export const signed = (op: Op, key: string, signature: Hex): Op => ({ ...op, signature: concat([signerLabel(key), signature]) });

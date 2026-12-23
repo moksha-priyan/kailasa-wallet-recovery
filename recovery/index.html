@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Wallet recovery tool</title>
+<style>
+  :root { color-scheme: light dark; --ink: #2a1708; --soft: #6b5a48; --card: #fff; --page: #f6efe4; --line: #d9cbb4; --act: #7b2d00; --on: #fff; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f4e9da; --soft: #c5b39d; --card: #2a1f17; --page: #1b130d; --line: #4d3c2d; --act: #e2ab4e; --on: #221405; --bad: #ff9a8f; } }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: auto; padding: 24px 16px 60px; }
+  h1 { font: 600 28px/1.2 Georgia, serif; } h2 { margin: 0 0 4px; font-size: 19px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin: 16px 0; }
+  label { display: block; margin: 14px 0 6px; font-weight: 600; }
+  textarea, input { width: 100%; box-sizing: border-box; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--page); color: var(--ink); font: inherit; }
+  textarea { min-height: 110px; font: 13px/1.4 ui-monospace, monospace; }
+  button { margin-top: 14px; min-height: 46px; padding: 10px 20px; border: 0; border-radius: 10px; background: var(--act); color: var(--on); font: 600 17px system-ui, sans-serif; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; } button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid var(--act); outline-offset: 2px; }
+  p { margin: 8px 0; } .soft { color: var(--soft); font-size: 15px; } .bad { color: var(--bad); }
+  code { word-break: break-all; font: 14px ui-monospace, monospace; } ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; flex-direction: column; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } [role=status] { overflow-wrap: anywhere; white-space: pre-line; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Wallet recovery tool</h1>
+  <p>Opens a Kailasa Hiranyagarbha wallet with its locked copy and its owner's recovery password. Use it only if Hiranyagarbha's own app is gone.</p>
+  <p class="soft">This page sends your password and your key nowhere. It asks public Base network computers for balances and hands them the finished payment. Save it, and open it on a computer you trust.</p>
+  <section>
+    <h2>1. Open the wallet</h2>
+    <label for="copy">The locked copy</label>
+    <textarea id="copy" spellcheck="false" autocomplete="off" placeholder="KH1.…"></textarea>
+    <p class="soft">The whole email is fine.</p>
+    <label for="words">The recovery password (six words)</label>
+    <input id="words" spellcheck="false" autocomplete="off" autocapitalize="none">
+    <button id="open">Open</button>
+    <p id="opened" role="status"></p>
+  </section>
+  <div id="inside" hidden>
+    <section>
+      <h2>2. What's inside</h2>
+      <ul id="wallets"></ul>
+      <p id="nothing" hidden>There's nothing here to move.</p>
+      <details><summary class="soft">Something else was sent here?</summary>
+        <label for="token">The token's contract address on Base</label><input id="token" spellcheck="false" autocomplete="off">
+        <button id="addtoken">Look for it</button><p id="tokennote" role="status"></p>
+      </details>
+    </section>
+    <section>
+      <h2>3. The network's fee</h2>
+      <p>Moving money on Base costs a little ETH, usually a few cents. Send some, on the Base network, to:</p>
+      <p><code id="payer"></code></p>
+      <p id="fee" role="status"></p>
+      <button id="again">Check again</button>
+    </section>
+    <section>
+      <h2>4. Move everything</h2>
+      <label for="to">Your new address on Base</label>
+      <input id="to" spellcheck="false" autocomplete="off" placeholder="0x…">
+      <p class="soft">From a wallet app of your own, or an exchange that takes these on the Base network. Check every character: this can't be undone.</p>
+      <button id="move">Move everything</button>
+      <p id="moved" role="status"></p>
+    </section>
+  </div>
+</main>
+<script>/*TOOL*/</script>
+</body>
+</html>

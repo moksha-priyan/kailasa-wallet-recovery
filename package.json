@@ -1,0 +1,22 @@
+{
+  "name": "kailasa-wallet-recovery",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "node build.mjs --check",
+    "test": "node --experimental-strip-types test/lock.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "1.8.0",
+    "@scure/bip39": "1.6.0",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
