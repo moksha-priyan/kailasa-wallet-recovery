@@ -60,11 +60,15 @@ $("addtoken").onclick = () => busy("addtoken", "tokennote", async () => {
 $("move").onclick = () => busy("move", "moved", async () => {
   const to = e!.checkTo($<HTMLInputElement>("to").value);
   if (!confirm(`Move everything to\n${to}\n\nThis can't be undone. Is every character right?`)) return say("moved", "");
-  const done: string[] = [];
+  const done: string[] = [], left: string[] = [];
   for (const w of seen.filter((x) => !x.stuck && (x.holds.length || x.eth))) {
     say("moved", `Moving ${w.name}…`);
-    done.push(e!.net.explorer + (await e!.move(w, to)));
+    const r = await e!.move(w, to);
+    if (r.hash) done.push(e!.net.explorer + r.hash);
+    left.push(...r.left.map((h) => `${w.name}: ${h.symbol}`));
   }
   await refresh();
-  say("moved", `Done. Everything has moved. \n${done.join("\n")}`);
+  const held = `The company behind it isn't letting this move now. It's still in the wallet. Try again later:\n${left.join("\n")}`;
+  if (!left.length) say("moved", `Done. Everything has moved. \n${done.join("\n")}`);
+  else say("moved", done.length ? `The rest has moved. \n${done.join("\n")}\n\n${held}` : held, true);
 });

@@ -3,7 +3,7 @@
 //
 // The wallet's own payment is signed by the key and handed to the EntryPoint contract. Someone has to pay the network's
 // fee for that, so the key's own address does: it needs a little ETH on Base first.
-import { createPublicClient, createWalletClient, encodeFunctionData, erc20Abi, fallback, getAddress, http, isAddress, parseEventLogs, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, createWalletClient, encodeFunctionData, erc20Abi, ExecutionRevertedError, fallback, getAddress, http, isAddress, parseEventLogs, type Address, type Hex, type PublicClient } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { base, baseSepolia } from "viem/chains";
 import type { LockedWallet, Secret } from "../src/web/lock.ts";
@@ -20,6 +20,7 @@ const NETS = {
       { symbol: "Gold (PAXG)", address: "0xe904aea5e1b110c9174728fa2effc8aed19e98ef", decimals: 18 },
       { symbol: "KSGD", address: "0x37EAE5A35838114Df408Ef659B51A0E599a70f60", decimals: 18 },
       { symbol: "Dollars (USDC)", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
+      { symbol: "Euros (EURC)", address: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", decimals: 6 },
     ] as Token[],
   },
   "base-sepolia": {
@@ -88,17 +89,31 @@ export class Emptier {
     return plain * 2n + 20_000_000_000_000n; // and 0.00002 ETH for Base's own cost of publishing it
   }
   checkTo(to: string): Address {
-    if (!isAddress(to.trim(), { strict: false })) throw new Error("That isn't an address on Base. It starts with 0x and has 42 characters.");
-    const at = getAddress(to.trim());
+    to = to.trim();
+    if (!isAddress(to, { strict: false })) throw new Error("That isn't an address on Base. It starts with 0x and has 42 characters.");
+    // Capitals among small letters are the address's own check against typing mistakes.
+    const at = getAddress(to);
+    if (/[a-f]/.test(to.slice(2)) && /[A-F]/.test(to.slice(2)) && to !== at) throw new Error("There's a mistake in that address. Copy it again; don't type it.");
     if ([this.key.address, ENTRYPOINT, ...this.secret.wallets.map((w) => w.address), ...this.net.tokens.map((t) => t.address)].some((a) => a.toLowerCase() === at.toLowerCase())) throw new Error("Use the address of another wallet of yours.");
     return at;
   }
-  // Everything in one wallet, to `to`. Done only once the network shows it left.
-  async move(w: Seen, to: string): Promise<Hex> {
+  // What the network won't let go to `to` now. Whoever issues a token can pause it or freeze an address. A wallet's payment
+  // moves all or nothing, so one such token would keep everything else in too. No answer isn't a no: that's an error.
+  private async refused(w: Seen, to: Address): Promise<Holding[]> {
+    const no = await Promise.all(w.holds.map((h) => this.pub.call({ account: w.address as Address, to: h.address, data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, h.raw] }) }).then(() => false, (x) => {
+      if (x.walk?.((c: unknown) => c instanceof ExecutionRevertedError)) return true;
+      throw x;
+    })));
+    return w.holds.filter((_, i) => no[i]);
+  }
+  // Everything in one wallet, to `to`, except what's refused (`left`). Done only once the network shows it left.
+  async move(w: Seen, to: string): Promise<{ hash: Hex | null; left: Holding[] }> {
     if (w.stuck) throw new Error(w.stuck);
     const dest = this.checkTo(to);
     if (!w.holds.length && !w.eth) throw new Error("There's nothing in this wallet.");
-    const op = await this.sign(w, dest);
+    const left = await this.refused(w, dest), going = { ...w, holds: w.holds.filter((h) => !left.includes(h)) };
+    if (!going.holds.length && !going.eth) return { hash: null, left };
+    const op = await this.sign(going, dest);
     const args = [[op], this.key.address] as const;
     await this.pub.simulateContract({ account: this.key, address: ENTRYPOINT, abi: entryPointAbi, functionName: "handleOps", args });
     const gas = await this.pub.estimateContractGas({ account: this.key, address: ENTRYPOINT, abi: entryPointAbi, functionName: "handleOps", args });
@@ -107,6 +122,6 @@ export class Emptier {
     const r = await this.pub.waitForTransactionReceipt({ hash });
     const done = parseEventLogs({ abi: entryPointAbi, eventName: "UserOperationEvent", logs: r.logs }).find((l) => l.args.sender.toLowerCase() === w.address.toLowerCase());
     if (r.status !== "success" || !done?.args.success) throw new Error("The network didn't accept it. Nothing moved. Please try again.");
-    return hash;
+    return { hash, left };
   }
 }

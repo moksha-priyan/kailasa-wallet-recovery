@@ -31,6 +31,19 @@ export function recordFits(r: WalletRecord, wallet: string, key: string): boolea
     return false;
   }
 }
+// Stricter: this key and no other. Its record is exactly the one Crossmint makes for a single signer, where only the key and
+// a random number differ. Asked before money moves to a new wallet of the member's (walletsign.ts).
+export function onlyKey(r: WalletRecord, wallet: string, key: string): boolean {
+  if (!recordFits(r, wallet, key)) return false;
+  const signers = encodeAbiParameters([{ type: "tuple[]", components: [{ name: "label", type: "bytes32" }, { name: "module", type: "address" }, { name: "data", type: "bytes" }] }], [[{ label: signerLabel(key), module: MODULE, data: key.toLowerCase() as Hex }]]);
+  const create = encodeFunctionData({
+    abi: parseAbi(["function initialize(bytes21 validator, address hook, bytes validatorData, bytes hookData, bytes[] config)"]), functionName: "initialize",
+    args: [concat(["0x01", VALIDATOR]), pad("0x00", { size: 20 }), signers, "0x", []],
+  });
+  const deployer = "0x2577507b78c2008ff367261cb6285d44ba5ef2e9"; // puts the wallet's contract on the network
+  const body = ("0x" + r.data.slice(10)) as Hex, salt = decodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], body)[2];
+  return r.data.toLowerCase() === concat(["0xc5265d5d", encodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], [deployer, create, salt])]);
+}
 
 const OP = "struct Op { address sender; uint256 nonce; bytes initCode; bytes callData; bytes32 accountGasLimits; uint256 preVerificationGas; bytes32 gasFees; bytes paymasterAndData; bytes signature; }";
 export const entryPointAbi = parseAbi([

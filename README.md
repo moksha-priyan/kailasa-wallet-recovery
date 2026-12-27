@@ -19,6 +19,9 @@ computer you trust.
 3. Send a little ETH, on the Base network, to the address it shows. That pays the network's fee.
 4. Type your new address and move everything. This can't be undone.
 
+It looks for gold (PAXG), KSGD, dollars (USDC), euros (EURC) and ETH. Anything else can be added by its contract address. If the
+company behind one of them has paused it, or frozen the address, the rest still moves and the page says what stayed.
+
 ## Stay safe
 
 - The locked copy and the recovery password together open the wallet. Only the owner should ever have both.
