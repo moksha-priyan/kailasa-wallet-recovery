@@ -3,7 +3,7 @@
 Opens a Kailasa Hiranyagarbha wallet when Hiranyagarbha's own app is gone. It needs two things:
 
 1. the **locked copy**: the email a guardian keeps, or a copy the owner has;
-2. the owner's **recovery password**: six words.
+2. the owner's **recovery password**: six words, usually with “recovery” written in front.
 
 If Hiranyagarbha is working, use the app instead.
 

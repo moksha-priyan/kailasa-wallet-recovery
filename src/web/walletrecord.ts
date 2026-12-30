@@ -4,7 +4,7 @@
 // through a public contract that anyone may call (EntryPoint 0.7). The wallet isn't built on the network until its first
 // payment; until then its set-up record is needed to build it, and its address is worked out from that record. So the
 // record goes in the locked copy with the key (lock.ts): without it, gold sent to a wallet that never paid would be stuck.
-import { concat, decodeAbiParameters, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, keccak256, pad, parseAbi, toHex, type Address, type Hex } from "viem";
+import { concat, decodeAbiParameters, encodeAbiParameters, encodeFunctionData, encodePacked, getContractAddress, hashMessage, hashTypedData, keccak256, pad, parseAbi, serializeErc6492Signature, toHex, type Address, type Hex } from "viem";
 import type { WalletRecord } from "./lock";
 
 export const ENTRYPOINT: Address = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
@@ -31,19 +31,39 @@ export function recordFits(r: WalletRecord, wallet: string, key: string): boolea
     return false;
   }
 }
-// Stricter: this key and no other. Its record is exactly the one Crossmint makes for a single signer, where only the key and
-// a random number differ. Asked before money moves to a new wallet of the member's (walletsign.ts).
-export function onlyKey(r: WalletRecord, wallet: string, key: string): boolean {
-  if (!recordFits(r, wallet, key)) return false;
-  const signers = encodeAbiParameters([{ type: "tuple[]", components: [{ name: "label", type: "bytes32" }, { name: "module", type: "address" }, { name: "data", type: "bytes" }] }], [[{ label: signerLabel(key), module: MODULE, data: key.toLowerCase() as Hex }]]);
+// The set-up record Crossmint makes for a wallet that these keys open, each on its own.
+export function recordFor(keys: string[], salt: Hex): WalletRecord {
+  const signers = encodeAbiParameters([{ type: "tuple[]", components: [{ name: "label", type: "bytes32" }, { name: "module", type: "address" }, { name: "data", type: "bytes" }] }],
+    [keys.map((key) => ({ label: signerLabel(key), module: MODULE as Address, data: key.toLowerCase() as Hex }))]);
   const create = encodeFunctionData({
     abi: parseAbi(["function initialize(bytes21 validator, address hook, bytes validatorData, bytes hookData, bytes[] config)"]), functionName: "initialize",
     args: [concat(["0x01", VALIDATOR]), pad("0x00", { size: 20 }), signers, "0x", []],
   });
   const deployer = "0x2577507b78c2008ff367261cb6285d44ba5ef2e9"; // puts the wallet's contract on the network
-  const body = ("0x" + r.data.slice(10)) as Hex, salt = decodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], body)[2];
-  return r.data.toLowerCase() === concat(["0xc5265d5d", encodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], [deployer, create, salt])]);
+  return { factory: FACTORY, data: concat(["0xc5265d5d", encodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], [deployer, create, salt])]) };
 }
+// Stricter: this key and no other. Its record is exactly the one Crossmint makes for a single signer, where only the key and
+// a random number differ. Every wallet is held to this before it's used, by the bank (worker/recovery.ts) and by the
+// member's phone (walletsign.ts).
+export function onlyKey(r: WalletRecord, wallet: string, key: string): boolean {
+  if (!recordFits(r, wallet, key)) return false;
+  const salt = decodeAbiParameters([{ type: "address" }, { type: "bytes" }, { type: "bytes32" }], ("0x" + r.data.slice(10)) as Hex)[2];
+  return r.data.toLowerCase() === recordFor([key], salt).data;
+}
+
+// ---------- proof that a wallet is the member's, for a seller that asks ----------
+// What the key signs so that the wallet, asked on Base (EIP-1271), says yes to `message`. It names the wallet and is made
+// into a different fingerprint from any payment's, so it can never move money.
+export const ownsHash = (wallet: Address, message: string): Hex =>
+  hashTypedData({
+    domain: { name: "Kernel", version: "0.3.3", chainId: 8453, verifyingContract: wallet },
+    types: { Kernel: [{ name: "hash", type: "bytes32" }] }, primaryType: "Kernel", message: { hash: hashMessage(message) },
+  });
+// record: for a wallet that isn't on the network yet, what builds it goes with the signature (ERC-6492).
+export const ownsProof = (key: string, signature: Hex, record: WalletRecord | null): Hex => {
+  const own = concat(["0x01", VALIDATOR, signerLabel(key), signature]);
+  return record ? serializeErc6492Signature({ address: record.factory as Address, data: record.data as Hex, signature: own }) : own;
+};
 
 const OP = "struct Op { address sender; uint256 nonce; bytes initCode; bytes callData; bytes32 accountGasLimits; uint256 preVerificationGas; bytes32 gasFees; bytes paymasterAndData; bytes signature; }";
 export const entryPointAbi = parseAbi([

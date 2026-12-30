@@ -1,4 +1,7 @@
-// The locked copy of a wallet's key, and the recovery password that opens it: six words.
+// The locked copy of a wallet's key, and the recovery password that opens it: six words, with "recovery" in front.
+//
+// "recovery" only says what the password is for, wherever someone wrote it down. It is dropped before the words are used,
+// so it adds nothing to the lock, and passwords from before 31 December 2026, which don't have it, open as they always did.
 //
 // The words are made here, on the member's phone, and never sent anywhere. The copy is the key encrypted with them, so
 // whoever keeps it (Hiranyagarbha, a guardian's inbox) can't open it. Six words from a list of 2,048 is 66 bits, and
@@ -19,6 +22,7 @@ import { sha256 } from "@noble/hashes/sha2";
 import { wordlist } from "@scure/bip39/wordlists/english";
 
 export const WORDS = 6;
+export const LABEL = "recovery"; // not one of the 2,048
 const LOG_N = 17;
 const MAX_LOG_N = 20; // a copy asking for more would only hang the phone
 
@@ -34,21 +38,22 @@ export class DamagedCopy extends Error {}
 
 export function newWords(): string {
   const r = crypto.getRandomValues(new Uint16Array(WORDS)); // 65,536 is a multiple of 2,048: every word equally likely
-  return [...r].map((n) => wordlist[n % 2048]).join(" ");
+  return [LABEL, ...[...r].map((n) => wordlist[n % 2048])].join(" ");
 }
 
 const LIST = new Set(wordlist);
-// What someone typed, as the six words: numbers, commas and capitals don't matter, and the first four letters are enough
+// What someone typed, as the six words without the label: numbers, commas and capitals don't matter, and the first four letters are enough
 // to know a word. Says which word is wrong rather than letting them wait for "wrong".
 export function readWords(text: string): string {
   const typed = text.toLowerCase().split(/[^\p{L}]+/u).filter(Boolean);
+  if (/^recov/.test(typed[0] ?? "")) typed.shift(); // however it's spelled: no word we use starts like that
   const words = typed.map((w) => {
     if (LIST.has(w)) return w;
     const near = w.length >= 4 ? wordlist.filter((x) => x.slice(0, 4) === w.slice(0, 4)) : [];
     if (near.length === 1) return near[0];
     throw new WrongWords(`“${w}” isn't a word we use. Check its spelling.`);
   });
-  if (words.length !== WORDS) throw new WrongWords(`A recovery password has ${WORDS} words. You typed ${words.length}.`);
+  if (words.length !== WORDS) throw new WrongWords(`A recovery password has ${WORDS} words after “${LABEL}”. You typed ${words.length}.`);
   return words.join(" ");
 }
 
